@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -266,5 +268,30 @@ func TestExtractTargetIDFromMessage(t *testing.T) {
 	}
 	if id := b.extractTargetIDFromMessage(msg4); id != 0 {
 		t.Errorf("Expected 0 (ignored owner ID), got %d", id)
+	}
+}
+
+func TestGetServerStatusFallbackOn404(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/panel/api/server/status" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Method == "POST" && r.URL.Path == "/server/status" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true,"obj":{"cpu":12.5,"mem":{"current":100,"total":200},"disk":{"current":300,"total":400},"xray":{"state":"running","version":"1.8.0"},"uptime":3600}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	client := NewXuiClient(srv.URL, "user", "pass", "token", 10443, "/sub/", 443)
+	status, err := client.GetServerStatus()
+	if err != nil {
+		t.Fatalf("GetServerStatus failed: %v", err)
+	}
+	if status.CPU != 12.5 || status.XrayState != "running" {
+		t.Errorf("Unexpected status: %+v", status)
 	}
 }

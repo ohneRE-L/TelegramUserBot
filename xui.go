@@ -144,7 +144,14 @@ func (x *XuiClient) makeRequest(method, path string, body io.Reader) ([]byte, er
 				resp2, err2 := x.client.Do(req)
 				if err2 == nil {
 					defer resp2.Body.Close()
-					return io.ReadAll(resp2.Body)
+					body2, readErr2 := io.ReadAll(resp2.Body)
+					if readErr2 != nil {
+						return nil, readErr2
+					}
+					if resp2.StatusCode >= 400 {
+						return nil, fmt.Errorf("http status %d", resp2.StatusCode)
+					}
+					return body2, nil
 				}
 			} else {
 				x.mu.Unlock()
@@ -153,7 +160,14 @@ func (x *XuiClient) makeRequest(method, path string, body io.Reader) ([]byte, er
 		return nil, fmt.Errorf("unauthorized response %d", resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("http status %d", resp.StatusCode)
+	}
+	return respBody, nil
 }
 
 type inboundRaw struct {
@@ -403,9 +417,9 @@ type ServerStatus struct {
 }
 
 func (x *XuiClient) GetServerStatus() (*ServerStatus, error) {
-	data, err := x.makeRequest("POST", "/server/status", nil)
+	data, err := x.makeRequest("GET", "/panel/api/server/status", nil)
 	if err != nil {
-		data, err = x.makeRequest("GET", "/panel/api/server/status", nil)
+		data, err = x.makeRequest("POST", "/server/status", nil)
 	}
 	if err != nil {
 		return nil, err
